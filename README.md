@@ -5,6 +5,8 @@ built on the vendored `ai-prophet` SDK. Runs unattended for the 14-day
 evaluation window (May 17 → May 31, 2026) and emits trade intents on every
 15-minute tick.
 
+![Command-line help for the Nailong trading agent](docs/screenshot.png)
+
 ---
 
 ## What it does
