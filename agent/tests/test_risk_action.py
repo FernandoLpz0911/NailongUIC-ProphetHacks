@@ -164,7 +164,8 @@ def test_buy_no_when_negative_yes_edge_but_positive_no_edge():
 # ---------------------------------------------------------------------------
 
 def test_size_capped_by_max_position_pct_of_equity():
-    # Massive edge would otherwise size higher; we cap at 5% of $10k = $500.
+    # Massive edge would otherwise size higher. Sizing allows up to 2x the
+    # max_position_pct_of_equity soft cap: 2 * 5% of $10k = $1000.
     m = make_market("M1", yes_bid=0.05, yes_ask=0.10)
     tick = make_tick(candidates=[m], equity=10_000.0)
     forecasts = {"M1": {"p_yes": 0.95, "rationale": "huge edge"}}
@@ -172,7 +173,7 @@ def test_size_capped_by_max_position_pct_of_equity():
     stage = make_stage()
     out = stage.execute(tick, forecast_result(forecasts))
     decisions = out.data["decisions"]
-    assert decisions["M1"]["size_usd"] <= 500.0 + 1e-6
+    assert decisions["M1"]["size_usd"] <= 1000.0 + 1e-6
 
 
 def test_size_capped_by_max_notional_per_market_with_large_equity():
