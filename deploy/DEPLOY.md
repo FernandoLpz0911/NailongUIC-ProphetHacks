@@ -215,4 +215,3 @@ The VM costs roughly **$0.04/hour**. Total GCP infra cost for the 14-day eval wi
 | Push to default branch doesn't fire the Cloud Build trigger | The trigger's branch-pattern probably still says `^main$`. Update it: `gcloud builds triggers update github nailong-deploy-on-push --branch-pattern='^refactor-connection$'` |
 | Container exits immediately | Check logs: `docker logs nailong-agent`. Usually a missing env var — verify the `nailong-env` secret has the correct `.env` contents |
 | `gcloud compute ssh` hangs | IAP firewall rule may be missing — re-run `create-vm.sh` to recreate it |
-| Agent stops after first tick | Check `costs.sqlite` inside the container: `docker exec nailong-agent sqlite3 /app/data/costs.sqlite "SELECT SUM(usd_cost) FROM costs"`. (This stays empty: the agent does not record costs yet.) |
