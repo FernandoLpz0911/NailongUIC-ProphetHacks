@@ -197,7 +197,7 @@ P2_RETRIEVAL_README.md          # Retrieval module notes (partially superseded)
 python -m pytest agent/tests/ -v
 ```
 
-83 tests cover the calibration math (alpha blend, deviation cap, Polymarket
+83 tests cover parsing of the LLM market review, the calibration math (alpha blend, deviation cap, Polymarket
 consensus) and the risk-action stage (every constants.csv cap, position
 flip rule, minimum-edge gate, 14-trade-floor relaxation).
 
