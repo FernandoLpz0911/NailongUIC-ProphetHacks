@@ -22,8 +22,10 @@ which runs the loop and submits the trades.
    formula. It also sells positions that hit the profit or loss limit.
 
 The limits in [`constants/constants.csv`](constants/constants.csv) come from the competition rules, such as
-$1,000 per market and 30 open positions. If the model costs reach `KILL_SWITCH_USD`, the agent stops asking
-it and uses the market price.
+$1,000 per market and 30 open positions.
+
+`KILL_SWITCH_USD` was meant to stop the model calls once they cost too much. The check is there, but nothing
+records the cost of a call, so it never triggers. Set a spending limit with your model provider instead.
 
 ## Run it
 
