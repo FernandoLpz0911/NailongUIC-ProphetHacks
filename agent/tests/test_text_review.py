@@ -241,3 +241,19 @@ def test_category_prefers_first_match():
     # Sports keywords come before Economics in the dict, but "fed" is in the text too.
     # As long as one deterministic category is returned, we're good.
     assert result in {"Politics", "Economics", "Sports", "Entertainment", "Science/Tech", "Other"}
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Will the milk have spoiled by Friday?", "Other"),
+        ("Will Roger Federer return to tennis?", "Other"),
+        ("Will the main factor be weather?", "Other"),
+        ("Who will play the next James Bond?", "Entertainment"),
+        ("Will bond yields rise?", "Economics"),
+        ("Will the Federal Reserve cut rates?", "Economics"),
+        ("How many votes will the bill get?", "Politics"),
+    ],
+)
+def test_category_matches_words_not_parts_of_words(question, expected):
+    assert _category("m1", question) == expected

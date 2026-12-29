@@ -34,20 +34,20 @@ _CATEGORY_KEYWORDS: dict[str, list[str]] = {
         "republican", "governor", "mayor", "primary", "kxpres", "controls-",
         "senat", "kxvote", "kxcanal", "kxlamayoradvance",
     ],
+    "Entertainment": [
+        "oscar", "emmy", "grammy", "award", "actor", "actress", "movie",
+        "celebrity", "taylor swift", "bond film", "james bond",
+        "kxoscar", "kxswift", "kxbond",
+    ],
     "Economics": [
         "fed", "gdp", "inflation", "bond", "price index", "dollar", "bitcoin",
-        "crypto", "oil", "interest rate", "kxbond", "kxfed", "kxbtc",
+        "crypto", "oil", "interest rate", "federal reserve", "kxfed", "kxbtc",
         "kxgtaprice", "kxgreenlandprice",
     ],
     "Sports": [
         "nba", "nfl", "mlb", "nhl", "super bowl", "championship", "world cup",
         "wimbledon", "playoff", "mvp", "kxnba", "kxnfl", "kxmlb", "kxnhl",
         "kxsb-", "kxmenworldcup", "kxnbawest",
-    ],
-    "Entertainment": [
-        "oscar", "emmy", "grammy", "award", "actor", "actress", "movie",
-        "celebrity", "taylor swift", "bond film", "james bond",
-        "kxoscar", "kxswift", "kxbond-",
     ],
     "Science/Tech": [
         "spacex", "nasa", "launch", "satellite", "alien", "climate",
@@ -57,11 +57,25 @@ _CATEGORY_KEYWORDS: dict[str, list[str]] = {
 }
 
 
+def _keyword_pattern(keywords: list[str]) -> re.Pattern[str]:
+    """Match from the start of a word. Words of three letters must match whole,
+    so "oil" is not found in "spoiled" or "fed" in "Federer"."""
+    parts = [
+        re.escape(kw) + (r"s?\b" if len(kw) <= 3 else "") for kw in keywords
+    ]
+    return re.compile(r"\b(?:" + "|".join(parts) + ")")
+
+
+_CATEGORY_PATTERNS = {
+    cat: _keyword_pattern(kws) for cat, kws in _CATEGORY_KEYWORDS.items()
+}
+
+
 def _category(market_id: str, question: str) -> str:
     """Infer a broad category from market ID and question text."""
     combined = (market_id + " " + question).lower()
-    for cat, keywords in _CATEGORY_KEYWORDS.items():
-        if any(kw in combined for kw in keywords):
+    for cat, pattern in _CATEGORY_PATTERNS.items():
+        if pattern.search(combined):
             return cat
     return "Other"
 

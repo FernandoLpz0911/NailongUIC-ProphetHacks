@@ -639,3 +639,55 @@ def test_category_cap_respects_sort_by_edge():
     intent_ids = {i["market_id"] for i in out.data["intents"]}
     assert len(intent_ids) == 2
     assert "S_LOW" not in intent_ids  # lowest edge dropped by cap
+
+
+# ---------------------------------------------------------------------------
+# Caps count what is already held
+# ---------------------------------------------------------------------------
+
+def _buy_usd(out) -> dict[str, float]:
+    return {
+        mid: d["size_usd"] for mid, d in out.data["decisions"].items()
+        if d["recommendation"].startswith("BUY")
+    }
+
+
+def test_market_cap_counts_shares_already_held():
+    m = make_market("M1", yes_bid=0.36, yes_ask=0.40)
+    forecasts = {"M1": {"p_yes": 0.70, "rationale": ""}}
+    stage = make_stage()
+    first = _buy_usd(stage.execute(make_tick(candidates=[m]), forecast_result(forecasts)))
+    assert first["M1"] > 300
+
+    held = make_position("M1", "YES", shares=2000, avg_entry=0.40)  # $800
+    tick = make_tick(candidates=[m], positions=[held])
+    second = _buy_usd(stage.execute(tick, forecast_result(forecasts)))
+    assert second.get("M1", 0.0) <= 200.0
+
+    full = make_position("M1", "YES", shares=2500, avg_entry=0.40)  # $1,000
+    tick = make_tick(candidates=[m], positions=[full])
+    assert _buy_usd(stage.execute(tick, forecast_result(forecasts))) == {}
+
+
+def test_total_cap_counts_open_positions():
+    m = make_market("NEW", yes_bid=0.36, yes_ask=0.40)
+    held = [make_position(f"P{i}", "YES", shares=2000, avg_entry=0.50) for i in range(10)]
+    tick = make_tick(candidates=[m], positions=held, equity=20_000.0)
+    out = make_stage().execute(tick, forecast_result({"NEW": {"p_yes": 0.70, "rationale": ""}}))
+    assert out.data["intents"] == []
+
+
+def test_buys_stay_within_cash():
+    markets = [make_market(f"M{i}", yes_bid=0.36, yes_ask=0.40) for i in range(3)]
+    tick = make_tick(candidates=markets, cash=150.0)
+    forecasts = {f"M{i}": {"p_yes": 0.70, "rationale": ""} for i in range(3)}
+    stage = _make_stage_with_constraints(TradingConstraints(max_intents_per_category=9))
+    assert sum(_buy_usd(stage.execute(tick, forecast_result(forecasts))).values()) <= 150.0
+
+
+def test_a_sell_is_allowed_with_no_room_left():
+    m = make_market("M1", yes_bid=0.60, yes_ask=0.62)
+    held = make_position("M1", "YES", shares=20_000, avg_entry=0.60)
+    tick = make_tick(candidates=[m], positions=[held], cash=0.0)
+    out = make_stage().execute(tick, forecast_result({"M1": {"p_yes": 0.20, "rationale": ""}}))
+    assert [i["action"] for i in out.data["intents"]] == ["SELL"]
