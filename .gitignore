@@ -240,5 +240,3 @@ smoke_v*.log
 soak_v*.log
 agent.log
 
-# Local git worktrees (full copies of the repo plus runtime caches)
-.claude/worktrees/

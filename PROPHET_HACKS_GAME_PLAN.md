@@ -1,6 +1,6 @@
 # Prophet Hacks 2026 — Trading Track Game Plan
 
-> **Superseded by [`PROPHET_HACKS_TRADING_PLAN.md`](PROPHET_HACKS_TRADING_PLAN.md) on 2026-05-16.**
+> **Superseded by a later plan on 2026-05-16, which is not in this repo.**
 > This document was written before the team realized the Trading Track requires a tick-based
 > custom agent against the Core API (not a `POST /predict` endpoint). It is kept in place as
 > historical context only — every architectural assumption below is wrong for the track we

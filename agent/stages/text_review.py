@@ -1,10 +1,8 @@
 """TextReviewStage: ReviewStage that requests plain-text JSON output.
 
-Gemini consistently generates Python-style function calls
-(print(default_api.submit_review(...))) instead of proper JSON tool responses,
-causing MALFORMED_FUNCTION_CALL with a truncated finishMessage — only the first
-market survives the salvage path. By asking for JSON in the message body with
-no tool binding, we get the full list every tick.
+Gemini often answers a tool call with Python code instead of JSON, and then only
+the first market can be recovered. Asking for JSON in the message body returns
+the full list.
 """
 
 from __future__ import annotations
@@ -25,12 +23,10 @@ from ai_prophet.trade.llm.base import LLMRequest
 logger = logging.getLogger(__name__)
 
 # Near-expiry strategy constants.
-NEAR_EXPIRY_SECS = 3_600    # ≤ 1 h — strongly preferred, relaxed price filter
-FAR_HORIZON_SECS = 86_400   # > 24 h — deprioritised but not excluded
+NEAR_EXPIRY_SECS = 3_600    # 1 hour
+FAR_HORIZON_SECS = 86_400   # 24 hours
 
-# ---------------------------------------------------------------------------
-# Category classification — used to label candidates and enforce diversity.
-# ---------------------------------------------------------------------------
+# Category classification, used to label candidates and enforce diversity.
 
 _CATEGORY_KEYWORDS: dict[str, list[str]] = {
     "Politics": [
@@ -137,16 +133,13 @@ def _extract_objects(s: str) -> list[dict]:
 def _parse_review_json(text: str) -> dict | None:
     """Extract and parse the review JSON from a free-text model response.
 
-    Tries four strategies in order:
-    1. Full parse — fast path, works when output is complete.
-    2. Outermost { } block — handles leading/trailing prose.
-    3. Object-by-object from top level — mild truncation / trailing commas.
-    4. Extract entries from inside the review array — severe truncation where
-       the outer { } is never closed (typical MAX_TOKENS mid-entry cutoff).
+    Tries the whole text first, then the outermost { } block, then one object at
+    a time, and last the entries inside the "review" array, for when the answer
+    was cut off.
     """
     cleaned = _clean(text)
 
-    # 1. Full parse — must be a dict.
+    # Whole text, which must be a dict.
     try:
         parsed = json.loads(cleaned)
         if isinstance(parsed, dict):
@@ -154,7 +147,7 @@ def _parse_review_json(text: str) -> dict | None:
     except json.JSONDecodeError:
         pass
 
-    # 2. Outermost { } block.
+    # Outermost { } block.
     start, end = cleaned.find("{"), cleaned.rfind("}")
     if start != -1 and end > start:
         try:
@@ -164,15 +157,14 @@ def _parse_review_json(text: str) -> dict | None:
         except json.JSONDecodeError:
             pass
 
-    # 3. Object-by-object from top level.
+    # One object at a time.
     objects = _extract_objects(cleaned)
     if objects:
         if "review" in objects[0]:
             return objects[0]
         return {"review": objects}
 
-    # 4. Scan inside the "review": [ array directly. This handles the case where
-    # the outer object is never closed because the model was cut off mid-entry.
+    # The outer object was never closed, so read the entries inside the array.
     arr_match = re.search(r'"review"\s*:\s*\[', cleaned)
     if arr_match:
         entries = _extract_objects(cleaned[arr_match.end() - 1:])
@@ -183,13 +175,7 @@ def _parse_review_json(text: str) -> dict | None:
 
 
 class TextReviewStage(ReviewStage):
-    """ReviewStage variant that uses plain-text JSON output instead of tool calling.
-
-    Identical selection logic and prompt as the SDK's ReviewStage, but the
-    system prompt instructs the model to emit a raw JSON object in its reply
-    rather than invoking the submit_review tool. This sidesteps Gemini's
-    MALFORMED_FUNCTION_CALL behaviour entirely.
-    """
+    """ReviewStage that asks for JSON in the reply instead of a tool call."""
 
     @property
     def name(self) -> str:
@@ -200,13 +186,8 @@ class TextReviewStage(ReviewStage):
         candidates: Sequence[CandidateMarket],
         tick_ctx: TickContext,
     ) -> dict:
-        # --- Near-expiry sort & filter -----------------------------------
-        # Strategy: prefer markets expiring soonest but never leave the list
-        # empty. Three tiers drive the sort:
-        #   0 — near-expiry (≤ 1 h): highest priority, relaxed price filter
-        #   1 — medium (1 h – 24 h): standard filter
-        #   2 — far (> 24 h or unknown): lowest priority, standard filter
-        # Already-resolved markets (secs ≤ 0) are always dropped.
+        # Markets that expire soonest come first, in three groups: within an hour,
+        # within a day, and later or unknown. Resolved markets are dropped.
         ref_ts = getattr(tick_ctx, "tick_ts", None)
         if isinstance(ref_ts, datetime) and ref_ts.tzinfo is None:
             ref_ts = ref_ts.replace(tzinfo=timezone.utc)
@@ -229,8 +210,7 @@ class TextReviewStage(ReviewStage):
             if secs is not None and secs <= 0:
                 continue  # already resolved
 
-            # Near-expiry markets can sit near-boundary and still have edge;
-            # use a relaxed price filter. Standard filter for everything else.
+            # Markets about to expire can still be worth trading near 0 or 1.
             if _tier(m) == 0:
                 if not (0.03 < mid < 0.97):
                     continue

@@ -126,9 +126,9 @@ def dynamic_alpha(
     can tune it via env vars without code changes.
     """
     base = config.alpha_medium  # model weight at full confidence
-    adj = -0.15 * (1.0 - conf_model)  # high variance → trust model less
+    adj = -0.15 * (1.0 - conf_model)  # high variance -> trust model less
     if low_liquidity:
-        adj += 0.10  # thin market → trust model more
+        adj += 0.10  # thin market -> trust model more
     return min(max(base + adj, 0.15), 0.85)
 
 
