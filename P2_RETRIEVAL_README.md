@@ -1,6 +1,6 @@
 # P2 — Retrieval Module
 
-> **Partially superseded by [`PROPHET_HACKS_TRADING_PLAN.md`](PROPHET_HACKS_TRADING_PLAN.md) on 2026-05-16.**
+> **Partially superseded by a later plan on 2026-05-16, which is not in this repo.**
 > The retrieval module itself (`retrieval/retrieval.py`) is correct and still in use. However,
 > the "How P3 uses confidence for alpha" section below refers to a `p_final = α·p_model + (1-α)·p_market`
 > blend that now lives in [`agent/calibration.py`](agent/calibration.py); the SDK pipeline (not a
