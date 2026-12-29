@@ -329,9 +329,7 @@ def test_no_forecasts_returns_empty_success():
     assert out.data["intents"] == []
 
 
-# ---------------------------------------------------------------------------
 # Take-profit (mechanical SELL when mark >= entry * 1.25)
-# ---------------------------------------------------------------------------
 
 def test_take_profit_fires_when_gain_exceeds_threshold():
     m = make_market("M1", yes_bid=0.75, yes_ask=0.78)
@@ -439,9 +437,7 @@ def test_take_profit_threshold_configurable():
     assert out_high.data["intents"] == []
 
 
-# ---------------------------------------------------------------------------
 # Stop-loss (mechanical SELL when mark <= entry * (1 - threshold))
-# ---------------------------------------------------------------------------
 
 def test_stop_loss_fires_when_loss_exceeds_threshold():
     m = make_market("M1", yes_bid=0.35, yes_ask=0.38)
@@ -481,8 +477,7 @@ def test_stop_loss_does_not_fire_below_threshold():
 
 def test_stop_loss_fires_on_no_side():
     m = make_market("M1", yes_bid=0.68, yes_ask=0.72)
-    # Bought NO at 0.55 (no_ask = 1 - yes_bid = 0.32? let's use a direct value).
-    # entry=0.55, mark=0.40 -> -27% loss.
+    # Bought NO at 0.55. entry=0.55, mark=0.40 -> -27% loss.
     from dataclasses import replace as dc_replace
     held = dc_replace(
         make_position("M1", "NO", shares=80.0, avg_entry=0.55),
@@ -562,9 +557,7 @@ def test_stop_loss_and_take_profit_independent():
     assert market_ids == {"TP", "SL"}
 
 
-# ---------------------------------------------------------------------------
 # Category concentration cap
-# ---------------------------------------------------------------------------
 
 def _make_stage_with_constraints(constraints: TradingConstraints, **risk_overrides) -> RiskAwareActionStage:
     risk = RiskConfig(**risk_overrides) if risk_overrides else RiskConfig()

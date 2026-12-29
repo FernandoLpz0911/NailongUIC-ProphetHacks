@@ -108,7 +108,7 @@ class RiskAwareActionStage(ActionStage):
 
             # raw_gap and llm_var come from the forecast sidecar populated by
             # CalibratedForecastStage. Falls back gracefully when running under
-            # tests or the SDK base stage (no sidecar entry → no extra gating).
+            # tests or the SDK base stage (no sidecar entry -> no extra gating).
             from agent.stages.calibrated_forecast import TICK_FORECAST_EXTRAS
             extras = TICK_FORECAST_EXTRAS.get(market_id, {})
             raw_gap_val = extras.get("raw_gap")
@@ -143,7 +143,7 @@ class RiskAwareActionStage(ActionStage):
         new_positions_opened = 0
         category_counts: dict[str, int] = {}
 
-        # 1. Mechanical exits — take-profit and stop-loss before forecast BUYs.
+        # 1. Mechanical exits: take-profit and stop-loss before forecast BUYs.
         tp_scored, tp_handled = self._take_profit_intents(tick_ctx)
         sl_scored, sl_handled = self._stop_loss_intents(tick_ctx)
         exit_handled = tp_handled | sl_handled
@@ -314,47 +314,39 @@ class RiskAwareActionStage(ActionStage):
                     "is_position_flip":  True,
                 }
 
-        # ------------------------------------------------------------------
-        # AGGRESSIVE BUY PATH (Reduced Volatility Penalization)
-        # ------------------------------------------------------------------
         if best_price <= 0 or best_price >= 1.0:
             return None  # Degenerate or resolved-near-expiry market.
 
-        # Epistemic shrinkage (James-Stein): reduce when LLM ensemble shows high variance
+        # Smaller size when the model's samples disagree.
         from agent.calibration import epistemic_shrink
         shrink = epistemic_shrink(p_yes, llm_var)
 
-        # 1. Base Exact Kelly: f* = edge / (1 - price)
+        # Kelly: f* = edge / (1 - price)
         base_kelly = best_edge / max(1.0 - best_price, 1e-6)
 
-        # 2. Aggressive Volatility Penalization
+        # Smaller size for volatile prices.
         asset_var = best_price * (1.0 - best_price)
         asset_std_dev = max(asset_var ** 0.5, 1e-6)
         base_dampener = min(1.0, 0.4 / asset_std_dev)
 
-        # --- AGGRESSIVE TUNING ---
-        # Begin releasing brakes at just a 2% edge (0.02) instead of 8%.
-        # Multiply by 10.0 so it reaches full Kelly sizing much faster.
+        # From a 2% edge up, ease off until the full Kelly size at 12%.
         if best_edge > 0.02:
             recovery_factor = min(1.0, (best_edge - 0.02) * 10.0)
             sharpe_dampener = base_dampener + ((1.0 - base_dampener) * recovery_factor)
         else:
             sharpe_dampener = base_dampener
 
-        # B. Relaxed Portfolio-Level Penalty
-        # Calculate current portfolio variance from existing positions
+        # Smaller size when many positions are already open.
         current_port_var = 0.0
         for pos in tick_ctx.positions:
-            p_outcome = 0.5  # Conservative assumption: 50/50 on any position
+            p_outcome = 0.5  # treat every position as 50/50, the worst case
             position_var = p_outcome * (1.0 - p_outcome)
             current_port_var += position_var
 
-        # Double the target portfolio variance tolerance (0.10 instead of default 0.05)
-        # Set a higher floor (0.4 instead of 0.1) so the agent keeps trading even when loaded
+        # Never below 0.4, so the agent keeps trading when it holds a lot.
         target_max_var = getattr(self.risk, 'target_portfolio_var', 0.10)
         heat_penalty = max(0.4, 1.0 - (current_port_var / max(target_max_var, 1e-6)))
 
-        # C. Calculate Adjusted Size
         kelly_frac = (
             self.risk.kelly_fraction
             * shrink
@@ -363,7 +355,7 @@ class RiskAwareActionStage(ActionStage):
             * heat_penalty
         )
 
-        # Allow positions to be up to 2x larger than the original soft cap
+        # Positions can go up to twice max_position_pct_of_equity.
         max_pct = self.risk.max_position_pct_of_equity * 2.0
         kelly_frac = max(0.0, min(max_pct, kelly_frac))
 

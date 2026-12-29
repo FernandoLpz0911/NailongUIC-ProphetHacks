@@ -1,13 +1,4 @@
-"""Unit tests for agent/stages/text_review.py.
-
-Covers the three parsing paths in _parse_review_json:
-  1. Clean JSON (fast path)
-  2. Markdown-fenced JSON
-  3. Trailing commas (Python-style dict output)
-  4. Truncated array — object-by-object extraction
-  5. Leading prose before the JSON block
-  6. Full _generate_review integration with a mock LLM client
-"""
+"""Tests for agent/stages/text_review.py."""
 
 from __future__ import annotations
 
@@ -23,10 +14,6 @@ from agent.stages.text_review import (
     _parse_review_json,
 )
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 def _entry(market_id: str = "kalshi:FOO-1", priority: int = 1) -> dict:
     return {
         "market_id": market_id,
@@ -39,10 +26,6 @@ def _entry(market_id: str = "kalshi:FOO-1", priority: int = 1) -> dict:
 def _review_json(entries: list[dict] | None = None) -> str:
     return json.dumps({"review": entries or [_entry()]})
 
-
-# ---------------------------------------------------------------------------
-# _parse_review_json — fast path (clean JSON)
-# ---------------------------------------------------------------------------
 
 def test_parse_clean_json():
     raw = _review_json()
@@ -59,10 +42,6 @@ def test_parse_multiple_entries():
     assert len(result["review"]) == 2
 
 
-# ---------------------------------------------------------------------------
-# _parse_review_json — markdown code fence
-# ---------------------------------------------------------------------------
-
 def test_parse_json_fence():
     raw = "```json\n" + _review_json() + "\n```"
     result = _parse_review_json(raw)
@@ -77,10 +56,6 @@ def test_parse_plain_fence():
     assert len(result["review"]) == 1
 
 
-# ---------------------------------------------------------------------------
-# _parse_review_json — trailing commas (Python-style dicts)
-# ---------------------------------------------------------------------------
-
 def test_parse_trailing_comma_in_object():
     raw = '{"review": [{"market_id": "kalshi:X", "priority": 1, "queries": ["q"], "rationale": "r",}]}'
     result = _parse_review_json(raw)
@@ -94,10 +69,6 @@ def test_parse_trailing_comma_in_array():
     assert result is not None
     assert result["review"][0]["queries"] == ["q"]
 
-
-# ---------------------------------------------------------------------------
-# _parse_review_json — truncated output (MAX_TOKENS path)
-# ---------------------------------------------------------------------------
 
 def test_parse_truncated_mid_second_entry():
     """Simulates MAX_TOKENS cutting off mid-way through the second entry."""
@@ -114,14 +85,10 @@ def test_parse_truncated_mid_second_entry():
 
 
 def test_parse_truncated_no_complete_entry():
-    """Nothing parseable — should return None rather than crash."""
+    """Nothing parseable: should return None rather than crash."""
     result = _parse_review_json('{"review": [{"market_id": "kal')
     assert result is None
 
-
-# ---------------------------------------------------------------------------
-# _parse_review_json — leading prose
-# ---------------------------------------------------------------------------
 
 def test_parse_with_leading_prose():
     raw = "Here are the markets I selected:\n\n" + _review_json()
@@ -135,10 +102,6 @@ def test_parse_returns_none_on_garbage():
     assert _parse_review_json("") is None
     assert _parse_review_json("[]") is None  # list at top level, no 'review' key
 
-
-# ---------------------------------------------------------------------------
-# _extract_objects — low-level helper
-# ---------------------------------------------------------------------------
 
 def test_extract_objects_from_clean_array():
     s = '[{"a": 1}, {"b": 2}]'
@@ -163,10 +126,6 @@ def test_extract_objects_empty():
     assert _extract_objects("") == []
     assert _extract_objects("no braces") == []
 
-
-# ---------------------------------------------------------------------------
-# TextReviewStage._generate_review — integration with mock LLM
-# ---------------------------------------------------------------------------
 
 def _make_stage() -> TextReviewStage:
     mock_llm = MagicMock()
@@ -245,10 +204,6 @@ def test_generate_review_handles_fenced_response():
     assert len(result["review"]) == 1
 
 
-# ---------------------------------------------------------------------------
-# _category — category inference
-# ---------------------------------------------------------------------------
-
 def test_category_politics_by_keyword():
     assert _category("kalshi:KXPRES-2024", "Who will win the presidential election?") == "Politics"
 
@@ -282,7 +237,6 @@ def test_category_case_insensitive():
 
 
 def test_category_prefers_first_match():
-    # "nba" appears in Sports but "fed" is in Economics — first match wins
     result = _category("kxnba-market", "Will the Fed raise rates this NBA season?")
     # Sports keywords come before Economics in the dict, but "fed" is in the text too.
     # As long as one deterministic category is returned, we're good.

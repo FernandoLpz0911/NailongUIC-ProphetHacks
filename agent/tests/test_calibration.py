@@ -195,14 +195,14 @@ def test_calibrate_uses_dynamic_alpha_when_conf_model_provided(cfg):
         confidence="medium", market_history=None, config=cfg,
         conf_model=1.0,
     )
-    # conf_model=1.0 → adj=0 → alpha=alpha_medium=0.5 → same as static medium.
+    # conf_model=1.0 -> adj=0 -> alpha=alpha_medium=0.5 -> same as static medium.
     assert out_dynamic.p_final == pytest.approx(out_static.p_final)
 
 
 def test_dynamic_alpha_reduces_model_trust_when_low_confidence(cfg):
     alpha_high_conf = dynamic_alpha(1.0, config=cfg)
     alpha_low_conf = dynamic_alpha(0.0, config=cfg)
-    # Lower confidence → smaller model weight.
+    # Lower confidence -> smaller model weight.
     assert alpha_low_conf < alpha_high_conf
 
 
@@ -219,12 +219,12 @@ def test_dynamic_alpha_clipped_to_bounds(cfg):
 
 
 def test_epistemic_shrink_no_llm_var():
-    # When llm_var=0 (no ensemble), shrink=1.0 — no change to Kelly.
+    # When llm_var=0 (no ensemble), shrink=1.0, no change to Kelly.
     assert epistemic_shrink(0.6, 0.0) == pytest.approx(1.0)
 
 
 def test_epistemic_shrink_reduces_with_high_variance():
-    # High LLM variance → shrink < 1.0.
+    # High LLM variance -> shrink < 1.0.
     p = 0.6
     naive_var = p * (1 - p)  # 0.24
     shrink = epistemic_shrink(p, llm_var=naive_var)  # var doubles -> shrink=0.5

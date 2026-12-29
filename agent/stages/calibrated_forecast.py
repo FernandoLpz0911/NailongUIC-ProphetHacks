@@ -39,11 +39,9 @@ logger = logging.getLogger(__name__)
 _POLY_CACHE: dict[str, tuple[float, dict | None]] = {}
 _POLY_CACHE_TTL_SEC = 60 * 15  # ~1 tick
 
-# Tick-scoped sidecar for forecast extras (raw_gap, conf_model, llm_var).
-# The SDK's forecast JSON schema has additionalProperties:false, so we can't
-# include these fields in the returned dict. Instead we stash them here and
-# the action stage reads them directly. Entries are overwritten each tick so
-# stale data from a previous tick never leaks into the current one.
+# Extra values for the action stage (raw_gap, conf_model, llm_var). The SDK's
+# forecast schema does not allow extra fields, so they are kept here instead and
+# overwritten every tick.
 TICK_FORECAST_EXTRAS: dict[str, dict] = {}
 
 
@@ -134,9 +132,7 @@ class CalibratedForecastStage(ForecastStage):
             calibration = _CC()
         self.calibration = calibration
 
-    # ------------------------------------------------------------------
     # Ensemble helpers
-    # ------------------------------------------------------------------
 
     def _one_sample(self, messages: list[LLMMessage], market_id: str) -> float | None:
         """Single LLM call; returns clamped p_yes or None on failure."""
@@ -182,9 +178,7 @@ class CalibratedForecastStage(ForecastStage):
 
         return float(max(0.0, min(1.0, p_agg))), conf_model, llm_var
 
-    # ------------------------------------------------------------------
     # Main forecast entry point
-    # ------------------------------------------------------------------
 
     def _generate_forecast(
         self,
@@ -227,13 +221,8 @@ class CalibratedForecastStage(ForecastStage):
             )
             return super()._generate_forecast(market_id, summary, tick_ctx)
 
-        # 1b. Pre-filter: skip the ensemble for markets that will never generate
-        #     a tradeable edge. Returning p_market here costs zero LLM tokens;
-        #     the action stage computes edge≈0 and drops it automatically.
-        #
-        #     Near-expiry markets (≤ 1 h) get a relaxed boundary because prices
-        #     are legitimately near 0.90+ when resolution is imminent, yet the
-        #     remaining edge is still real and collectible quickly.
+        # 1b. Skip the model calls when the price is too close to 0 or 1 to
+        #     trade. Markets within an hour of expiring get a wider range.
         secs_left = _secs_to_expiry(market_info, tick_ctx)
         near_expiry = secs_left is not None and secs_left <= 3_600
 
@@ -246,8 +235,7 @@ class CalibratedForecastStage(ForecastStage):
             )
             return {"p_yes": p_market, "rationale": "[pre-filter: boundary price]"}
 
-        #     Low-liquidity filter: spreads too wide for reliable fills.
-        #     Near-expiry markets tolerate a wider spread — you hold briefly.
+        #     Skip wide spreads too, since orders may not fill.
         spread = float(market_info.yes_ask) - float(market_info.yes_bid)
         spread_limit = 0.18 if near_expiry else 0.12
         if spread > spread_limit:
@@ -333,7 +321,7 @@ class CalibratedForecastStage(ForecastStage):
         )
 
         # Stash extras for the action stage via the sidecar dict.
-        # Cannot include these in the returned dict — the SDK schema validator
+        # Cannot include these in the returned dict; the SDK schema validator
         # enforces additionalProperties:false on forecast results.
         TICK_FORECAST_EXTRAS[market_id] = {
             "raw_gap":    result.raw_gap,
