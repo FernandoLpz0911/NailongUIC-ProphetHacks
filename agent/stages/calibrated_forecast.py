@@ -151,18 +151,22 @@ class CalibratedForecastStage(ForecastStage):
         messages: list[LLMMessage],
         market_id: str,
         n: int,
-    ) -> tuple[float, float, float]:
+    ) -> tuple[float | None, float, float]:
         """Run n LLM calls concurrently; return (p_model, conf_model, llm_var).
 
         Aggregation: trimmed mean on logit scale (drop min and max).
         Confidence: 1 - std(raw samples), clipped to [0, 1].
+
+        p_model is None when every call failed. That is an abstention, not a
+        0.5 forecast: a 0.5 here would be read downstream as a real coin-flip
+        view and could size a bet on a market the model never saw.
         """
         with ThreadPoolExecutor(max_workers=min(n, 8)) as pool:
             results = list(pool.map(lambda _: self._one_sample(messages, market_id), range(n)))
 
         valid = [p for p in results if p is not None]
         if not valid:
-            return 0.5, 0.0, 0.0
+            return None, 0.0, 0.0
         if len(valid) == 1:
             return valid[0], 0.0, 0.0
 
@@ -280,6 +284,25 @@ class CalibratedForecastStage(ForecastStage):
         # 3. Ensemble: n calls, trimmed-mean on logit scale.
         n = self.calibration.llm_ensemble_n
         p_model, conf_model, llm_var = self._ensemble_samples(messages, market_id, n)
+
+        # Every sample failed. Abstain: anchor to the market and report no gap,
+        # so the action stage finds no edge and opens no position. Betting on a
+        # forecast we never actually produced is worse than sitting the tick out.
+        if p_model is None:
+            logger.warning(
+                "Forecast %s: all %d ensemble samples failed; abstaining "
+                "(anchor to market mid %.3f, no trade)",
+                market_id, n, p_market,
+            )
+            TICK_FORECAST_EXTRAS[market_id] = {
+                "raw_gap": 0.0,
+                "conf_model": 0.0,
+                "llm_var": 0.0,
+            }
+            return {
+                "p_yes": p_market,
+                "rationale": "[all ensemble samples failed; abstaining, anchored to market mid]",
+            }
 
         # Single-call fallback rationale (we don't capture per-sample rationale
         # in the ensemble path to keep logging tractable).
