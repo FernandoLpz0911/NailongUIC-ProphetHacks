@@ -11,8 +11,10 @@ Sizing pipeline for each forecast (in order):
   2. Drop if best edge < MIN_EDGE (or MIN_EDGE_RELAXED when under the
      14-trade floor).
   3. Half-Kelly fraction of equity, capped at `max_position_pct_of_equity`.
-  4. Cap notional at MAX_NOTIONAL_PER_MARKET (1000) per market.
-  5. Cap running gross exposure at MAX_GROSS_EXPOSURE (10_000).
+  4. Cap the whole position, including shares already held, at
+     MAX_NOTIONAL_PER_MARKET (1000) per market.
+  5. Cap open positions plus new buys at MAX_GROSS_EXPOSURE (10_000), and new
+     buys at the cash on hand. Sells free up room on the next tick, once filled.
   6. Skip if would open a NEW position while at MAX_OPEN_POSITIONS (30).
   7. Skip if would exceed MAX_TRADES_PER_TICK (20).
   8. If holding the opposite side, emit a SELL on the held side instead of
@@ -33,7 +35,7 @@ from typing import Any
 from ai_prophet.trade.agent.stages.action import ActionStage
 from ai_prophet.trade.agent.stages.base import StageResult
 from ai_prophet.trade.core import TickContext
-from ai_prophet.trade.core.tick_context import CandidateMarket
+from ai_prophet.trade.core.tick_context import CandidateMarket, Position
 from ai_prophet.trade.llm import LLMClient
 
 from agent.settings import RiskConfig, TradingConstraints
@@ -140,6 +142,11 @@ class RiskAwareActionStage(ActionStage):
         intents: list[dict[str, Any]] = []
         decisions: dict[str, dict[str, Any]] = {}
         running_notional = 0.0
+        held = sum(_position_notional(p) for p in tick_ctx.positions)
+        budget = min(
+            self.constraints.max_gross_exposure - held,
+            float(tick_ctx.cash),
+        )
         new_positions_opened = 0
         category_counts: dict[str, int] = {}
 
@@ -166,6 +173,13 @@ class RiskAwareActionStage(ActionStage):
             mid = d["market_id"]
             if mid in exit_handled:
                 continue  # already exited mechanically this tick
+            if d["action"] == "SELL":
+                # Selling lowers risk, so the caps on buying do not apply.
+                intent = self._to_intent(d, tick_ctx, equity_now=equity)
+                if intent is not None:
+                    intents.append(intent)
+                    decisions[mid] = self._decision_summary(d, equity_now=equity)
+                continue
             is_new_position = mid not in existing_market_ids
 
             if is_new_position and n_open_positions + new_positions_opened >= self.constraints.max_open_positions:
@@ -173,21 +187,18 @@ class RiskAwareActionStage(ActionStage):
                 continue
 
             size_usd = float(d["size_usd"])
-            if running_notional + size_usd > self.constraints.max_gross_exposure:
-                trimmed = self.constraints.max_gross_exposure - running_notional
+            if running_notional + size_usd > budget:
+                trimmed = budget - running_notional
                 if trimmed < self.min_size_usd:
-                    logger.info("Action: skip %s, gross exposure exhausted", mid)
+                    logger.info("Action: skip %s, no exposure or cash left", mid)
                     continue
                 logger.info(
-                    "Action: trim %s from $%.0f to $%.0f to respect MAX_GROSS_EXPOSURE",
+                    "Action: trim %s from $%.0f to $%.0f, the exposure or cash left",
                     mid, size_usd, trimmed,
                 )
                 size_usd = trimmed
                 d["size_usd"] = size_usd
                 d["shares"] = self._size_to_shares(size_usd, d["price"])
-                # Skip if trimming dropped us under per-market min.
-                if size_usd < self.min_size_usd:
-                    continue
 
             cat = _category(mid, d.get("question", ""))
             if category_counts.get(cat, 0) >= self.constraints.max_intents_per_category:
@@ -362,8 +373,10 @@ class RiskAwareActionStage(ActionStage):
         equity = float(tick_ctx.equity)
         size_usd = kelly_frac * equity
 
-        # Per-market notional cap.
-        size_usd = min(size_usd, self.constraints.max_notional_per_market)
+        # Both caps are on the whole position, so take off what is already held.
+        held = _position_notional(existing) if existing is not None else 0.0
+        cap = min(self.constraints.max_notional_per_market, max_pct * equity)
+        size_usd = min(size_usd, cap - held)
 
         if size_usd < self.min_size_usd:
             return None
@@ -558,6 +571,12 @@ class RiskAwareActionStage(ActionStage):
             "edge":             round(float(d.get("edge", 0.0)), 4),
             "is_position_flip": bool(d.get("is_position_flip", False)),
         }
+
+
+def _position_notional(pos: Position) -> float:
+    """Dollars in a position, at its cost or its current value if that is higher."""
+    price = max(float(pos.avg_entry_price), float(pos.current_price))
+    return float(pos.shares) * price
 
 
 def _clamp01(x: float) -> float:
